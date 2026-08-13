@@ -350,6 +350,8 @@ def main(args):
             )
         )
     marginalized_output_file = args.lm_output_file + ".marginalized"
+    num_skipped = 0
+    first_error = None
     with open(marginalized_output_file, "wt") as o:
         for sent_i, marg_dict in enumerate(all_marginalized):
             o.write(f"Sentence {sent_i}:\n")
@@ -357,20 +359,39 @@ def main(args):
             for pointer in sorted(marg_dict.keys()):
                 trees = marg_dict[pointer]["trees"]
                 for tree_actions, score in trees:
+                    # Build the tree before writing anything, so that a failure
+                    # here does not leave a `Pointer:` header with no record
+                    # under it. Entries for positions past the end of a sentence
+                    # are expected to fail: beam search iterates over the padded
+                    # width of the batch, so a sentence shorter than the longest
+                    # one in its batch also collects entries beyond its own end,
+                    # and those hold no parse of this sentence.
                     try:
-                        o.write(f"\nPointer: {pointer}\n")
                         tree = action_dict.build_tree_str(
                             tree_actions,
                             dataset.sents[sent_i].orig_tokens,
                             dataset.sents[sent_i].tags,
                             None,
                         )
-                        o.write(f"Score: {score:.4f}\n")
-                        o.write(f"{tree}\n")
-                        o.write("-" * 40 + "\n")
-                    except:
+                    except Exception as e:  # noqa: BLE001 - reported below
+                        num_skipped += 1
+                        if first_error is None:
+                            first_error = e
                         continue
+                    o.write(f"\nPointer: {pointer}\n")
+                    o.write(f"Score: {score:.4f}\n")
+                    o.write(f"{tree}\n")
+                    o.write("-" * 40 + "\n")
             o.write("=" * 80 + "\n")
+    if num_skipped > 0:
+        logger.warning(
+            "Could not build a tree for %d beam entries; they are omitted from "
+            "%s. Entries at positions past the end of a sentence are expected "
+            "to fail this way. First error was: %r",
+            num_skipped,
+            marginalized_output_file,
+            first_error,
+        )
 
 
 if __name__ == "__main__":
