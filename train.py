@@ -23,6 +23,7 @@ from torch.autograd import Variable
 from torch.nn.parameter import Parameter
 from torch.optim.lr_scheduler import ReduceLROnPlateau, StepLR
 from torch.utils.tensorboard import SummaryWriter
+from tqdm import tqdm
 from utils import *
 from warmup_scheduler import GradualWarmupScheduler
 
@@ -189,7 +190,8 @@ parser.add_argument("--early_stop_patience", type=int, default=5)
 class TensorBoardLogger(object):
     def __init__(self, args):
         if len(args.tensorboard_log_dir) > 0:
-            log_dir = os.path.join(args.tensorboard_log_dir, args.save_path)
+            # log_dir = os.path.join(args.tensorboard_log_dir, args.save_path)
+            log_dir = args.tensorboard_log_dir
             self.writer = SummaryWriter(log_dir=log_dir)
             self.global_step = 0
             self.start_time = time.time()
@@ -475,7 +477,7 @@ def main(args):
                 token_ids, action_ids, max_stack_size, subword_end_mask, num_divides * 2
             )
 
-        for batch in train_data.batches():
+        for batch in tqdm(train_data.batches()):
             token_ids, action_ids, max_stack_size, subword_end_mask, batch_idx = batch
             batch_sizes.append(token_ids.size(0))
             token_ids = token_ids.to(device)

@@ -517,7 +517,7 @@ class Dataset(object):
         self.num_batches = len(batches)
 
         if shuffle:
-            batches = np.random.permutation(batches)
+            np.random.shuffle(batches)
 
         if self.random_unk:
 
