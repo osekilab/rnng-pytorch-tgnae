@@ -1,3 +1,28 @@
+> **About this fork**
+>
+> This is a fork of [aistairc/rnng-pytorch](https://github.com/aistairc/rnng-pytorch),
+> used to produce the syntactic structures for the parallel parsing experiment
+> (Appendix D) of the ACL 2025 paper
+> [*If Attention Serves as a Cognitive Model of Human Memory Retrieval, What is the Plausible Memory Representation?*](https://aclanthology.org/2025.acl-long.483/).
+> The experiment code that consumes this output lives in
+> [osekilab/TG-NAE](https://github.com/osekilab/TG-NAE).
+>
+> The only feature added on top of upstream is that word-synchronous beam search
+> now also writes the parses that are still active in the beam at each word to
+> `<lm_output_file>.marginalized`, instead of keeping only the single best parse
+> per sentence. Everything else is upstream behaviour.
+>
+> The changes live on the `tg-nae` branch; `master` tracks upstream unchanged, so
+> the full diff is visible at
+> [`aistairc:master...osekilab:tg-nae`](https://github.com/aistairc/rnng-pytorch/compare/master...osekilab:rnng-pytorch-tgnae:tg-nae).
+> The first commit on the branch reformats the touched files with black and isort
+> and changes no behaviour, so the functional diff is the two commits after it.
+> The state used for the paper is tagged [`acl2025`](https://github.com/osekilab/rnng-pytorch-tgnae/releases/tag/acl2025).
+>
+> Licensing is unchanged from upstream (MIT, see `LICENSE`).
+
+---
+
 # Fully Tensorized Recurrent Neural Network Grammars (RNNGs) based on PyTorch
 
 This repository provides code for training and testing fully tensorized (batched) recurrent neural network grammars. The code is 100% PyTorch and every operation is batched. Both training and inference are significantly faster than existing DyNet-based RNNG implementation. The technical detail is found in the following paper:
