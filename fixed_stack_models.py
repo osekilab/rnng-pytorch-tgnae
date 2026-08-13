@@ -1015,6 +1015,7 @@ class FixedStackRNNG(nn.Module):
         word_vecs = self.emb(x)
         word_marginal_ll = [[] for _ in range(x.size(0))]
 
+        marginalized_parses = [{} for _ in range(x.size(0))]
         parses = [None] * x.size(0)
         surprisals = [[] for _ in range(x.size(0))]
 
@@ -1064,7 +1065,31 @@ class FixedStackRNNG(nn.Module):
                 word_completed_beam,
                 word_beam_size,
             )
+            for b in range(x.size(0)):
+                active_parses = []
+                active_scores = []
+                active_idx_mask = beam.active_idx_mask()
+                for beam_idx in range(beam.beam_size):
+                    if active_idx_mask[b, beam_idx]:
+                        parse = beam.action_path.actions[
+                            b,
+                            beam_idx,
+                            1 : beam.action_path.actions_pos[b, beam_idx] + 1,
+                        ].tolist()
+                        score = beam.gen_ll[b, beam_idx].item()
+                        active_parses.append(parse)
+                        active_scores.append(score)
 
+                if active_parses:
+                    sorted_pairs = sorted(
+                        zip(active_parses, active_scores),
+                        key=lambda x: x[1],
+                        reverse=True,
+                    )[:word_beam_size]
+                    marginalized_parses[b][pointer] = {
+                        "trees": sorted_pairs,
+                        "bucket": bucket_i,
+                    }
             marginal = beam.marginal_probs()
             for b, s in enumerate(marginal.cpu().detach().numpy()):
                 word_marginal_ll[b].append(s)
@@ -1079,7 +1104,7 @@ class FixedStackRNNG(nn.Module):
                     parses[b] = beam.nbest_parses(b)
                     beam.beam_widths[b] = 0  # inactivate finished batch
 
-        ret = (parses, surprisals)
+        ret = (parses, surprisals, marginalized_parses)
         return ret
 
     def beam_step(

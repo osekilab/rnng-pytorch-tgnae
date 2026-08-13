@@ -144,8 +144,11 @@ def main(args):
 
     all_parses = []
     all_surprisals = []
+    all_marginalized = []
 
-    def sort_and_print_trees(block_idxs, block_parses, block_surprisals):
+    def sort_and_print_trees(
+        block_idxs, block_parses, block_surprisals, block_marginalized
+    ):
         parse_idx_to_sent_idx = sorted(list(enumerate(block_idxs)), key=lambda x: x[1])
         orig_order_parses = [
             block_parses[parse_idx] for (parse_idx, _) in parse_idx_to_sent_idx
@@ -156,6 +159,12 @@ def main(args):
 
         all_parses.extend(orig_order_parses)
         all_surprisals.extend(orig_order_surps)
+        if not args.dump_beam:
+            orig_order_marginalized = [
+                block_marginalized[parse_idx]
+                for (parse_idx, _) in parse_idx_to_sent_idx
+            ]
+            all_marginalized.extend(orig_order_marginalized)
 
         for parse in orig_order_parses:
             print(parse)
@@ -213,12 +222,13 @@ def main(args):
                 tokens, subword_end_mask, True, stack_size_bound
             )
             dump_histroy(beam_history, [dataset.sents[idx] for idx in batch_idx])
+            return parses, surprisals, beam_history
         else:
-            parses, surprisals = parse(
+            parses, surprisals, marginalized_parses = parse(
                 tokens, subword_end_mask, False, stack_size_bound
             )
             beam_history = None
-        return parses, surprisals, beam_history
+            return parses, surprisals, marginalized_parses
 
     start_time = time.time()
     with torch.no_grad():
@@ -228,6 +238,7 @@ def main(args):
         block_surprisals = (
             []
         )  # This is subword-based surprisal in general. Conversion to word-level surprisal is done at output phase.
+        block_marginalized = []
         batches = [
             batch
             for batch in dataset.test_batches(
@@ -240,7 +251,9 @@ def main(args):
             tokens = tokens.to(device)
             subword_end_mask = subword_end_mask.to(device)
 
-            parses, surprisals, beam_history = try_parse(tokens, subword_end_mask)
+            parses, surprisals, marginalized_parses = try_parse(
+                tokens, subword_end_mask
+            )
             if any(len(p) == 0 for p in parses):
                 # parse failure (on some tree in a batch)
                 failed_sents = [
@@ -269,7 +282,7 @@ def main(args):
                         )
                     )
                     logger.warning("Try to reparse with increased stack size bound...")
-                    parses, surprisals, beam_history = try_parse(
+                    parses, surprisals, marginalized_parses = try_parse(
                         tokens, subword_end_mask, stack_size_bound=-1
                     )
 
@@ -287,17 +300,22 @@ def main(args):
             block_idxs.extend(batch_idx)
             block_parses.extend(trees)
             block_surprisals.extend(surprisals)
+            if not args.dump_beam:
+                block_marginalized.extend(marginalized_parses)
             cur_block_size += tokens.size(0)
 
             if cur_block_size >= args.block_size:
                 assert cur_block_size == args.block_size
-                sort_and_print_trees(block_idxs, block_parses, block_surprisals)
+                sort_and_print_trees(
+                    block_idxs, block_parses, block_surprisals, block_marginalized
+                )
                 block_idxs = []
                 block_parses = []
                 block_surprisals = []
+                block_marginalized = []
                 cur_block_size = 0
 
-    sort_and_print_trees(block_idxs, block_parses, block_surprisals)
+    sort_and_print_trees(block_idxs, block_parses, block_surprisals, block_marginalized)
     end_time = time.time()
 
     with open(args.lm_output_file, "wt") as o:
@@ -331,6 +349,28 @@ def main(args):
                 (len(dataset.sents)) / (end_time - start_time),
             )
         )
+    marginalized_output_file = args.lm_output_file + ".marginalized"
+    with open(marginalized_output_file, "wt") as o:
+        for sent_i, marg_dict in enumerate(all_marginalized):
+            o.write(f"Sentence {sent_i}:\n")
+            o.write(f"Original tokens: {' '.join(dataset.sents[sent_i].orig_tokens)}\n")
+            for pointer in sorted(marg_dict.keys()):
+                trees = marg_dict[pointer]["trees"]
+                for tree_actions, score in trees:
+                    try:
+                        o.write(f"\nPointer: {pointer}\n")
+                        tree = action_dict.build_tree_str(
+                            tree_actions,
+                            dataset.sents[sent_i].orig_tokens,
+                            dataset.sents[sent_i].tags,
+                            None,
+                        )
+                        o.write(f"Score: {score:.4f}\n")
+                        o.write(f"{tree}\n")
+                        o.write("-" * 40 + "\n")
+                    except:
+                        continue
+            o.write("=" * 80 + "\n")
 
 
 if __name__ == "__main__":
